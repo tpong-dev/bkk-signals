@@ -1,4 +1,4 @@
 numpy>=1.26
 opencv-python-headless>=4.9
 pytest>=8
-# Phase 2 (vision model): ultralytics, torch
+# Optional: osmium (read OSM .pbf extracts), ffmpeg on PATH (grab frames from video streams)

@@ -4,21 +4,83 @@ Free, open-source prediction of Bangkok traffic light phases (red / amber / gree
 left), built from public camera streams and, later, crowdsourced GPS. No official data feed,
 no paid services.
 
-> Status: **Phase 1 (desk check)**. The timing engine works on simulated cameras; real camera
-> data is the next step. See `docs/DATA_ACCESS.md`.
+> Status: **Phase 1 done on real data (2026-12-09).** The timing engine works on simulated
+> cameras, Bangkok's signals and public cameras are mapped, and a first live camera has been
+> tested. See [Real data](#real-data-phase-1-results) for what worked and what did not.
 
 ## How it works
 
-1. `ingest/osm_sync.py` downloads every traffic signal in Bangkok from OpenStreetMap and groups
-   nodes into junctions.
-2. `ingest/cameras.py` matches public cameras (Longdo, BMA Traffic) to junctions within 50 m.
-3. `ingest/poller.py --sample` grabs one frame per camera and builds a review page where you
-   tick which cameras show a light or a readable countdown.
-4. `vision/colour.py` reads the lit lamp's colour inside a box drawn around the signal head.
-   (A YOLO detector and countdown-digit reader come in Phase 2.)
+1. `ingest/osm_sync.py` reads every traffic signal in Bangkok from OpenStreetMap (a Geofabrik
+   extract or Overpass) and groups nodes into junctions.
+2. `ingest/cameras.py` matches public cameras to junctions. `ingest/bma.py` reads BMA Traffic's
+   camera locations; Longdo's list comes from `traffic.longdo.com/camera.json`.
+3. `ingest/poller.py --sample` grabs one frame per camera and builds a review page.
+4. `vision/discover.py` finds signal heads **from behaviour over time**: red and green near a
+   signal head are never lit together, so their brightness is strongly anti-correlated over a
+   few minutes of frames. No labelled data and no hand-drawn boxes. `vision/colour.py` then
+   reads the lit colour inside each box.
 5. `timing/events.py` turns frame-by-frame colours into phase changes, `timing/plans.py`
    works out each junction's cycle, and `timing/predict.py` gives the current phase, seconds
    left and a confidence level, or says "no prediction" when police are controlling the lights.
+
+## Real data: Phase 1 results
+
+Run on 2026-12-09 (01:40–02:35 Bangkok time) from a home connection. Commands are in
+`docs/DATA_ACCESS.md`; raw frames stay local.
+
+**Signals and cameras**
+
+| Source | What we got | Near a signal |
+| --- | --- | --- |
+| OpenStreetMap (Geofabrik extract, 2026-12-07) | 1,493 signal nodes → **568 junctions** (187 pedestrian-only) | – |
+| BMA Traffic camera list | 512 cameras with coordinates | **214 within 50 m, covering 109 junctions** |
+| Longdo Traffic camera list | 286 cameras, 38 inside Bangkok | 2 within 50 m, 7 within 100 m (4 junctions) |
+
+The original plan assumed Longdo would be the main camera source. In practice BMA Traffic
+has a camera within 50 m of 109 signalised junctions against Longdo's 2, so getting
+permission or a feed from BMA is now step one. Frames are not fetched from BMA (see Next steps).
+
+**Camera review (7 Longdo cameras within 100 m of a signal, at night)**
+
+- 2 showed "No signal"; 1 was a fog-bound highway view with no signal in frame.
+- The rest are 352x288 overhead views. A signal head is a few pixels at most, often blooming
+  into a glow at night, so a per-frame detector trained on close-up images (the original Phase 2
+  plan) would struggle here.
+
+**Finding the light without labels.** `vision/discover.py` scans 10–40 minutes of frames for
+places where red and green take turns. On camera ITICM_BMAMI0072 (Rama 4 expressway junction)
+it found, unaided, one blurred light that shows red, cyan-green and amber in turn, which fits
+a signal head seen through night glare. On camera ITICM_BMAMI0080 the strongest spots were
+orange street-light glare and showed no red/green alternation.
+
+**Timing at that junction.** A 40-minute recording at 1 frame per second gave 47 green starts.
+The gaps between them ranged from 10 to 118 s, and no cycle length lines them up (coherence
+0.23–0.37 for every box size and colour threshold tried; a simulated fixed-time light scores
+above 0.99).
+Either this junction does not run a fixed plan at 2 a.m. (adaptive or manual control), or
+headlights crossing the glow corrupt the readings. Probably both.
+
+![Observed colour each second (top band of each row) and, after the black line, what a plan fitted on the first 60% would say (bottom band). Grey: plan flagged as broken.](docs/img/0072_timeline.png)
+
+*Each row is 10 minutes: top band = colour read from the camera each second, bottom band =
+the fitted plan's prediction for the held-out last 40%.*
+
+**What the engine did.** With all 40 minutes, `predict()` refused to predict on every held-out
+frame ("no prediction"), which is the right answer for a light with no stable cycle. On a
+10-minute clip it was not so careful: with a plan from only 7 cycles it gave "medium"
+confidence and got the colour wrong 28% of the time, no better than a naive guess. Predictions
+now need at least 10 observed cycles before claiming any confidence (`tests/test_timing.py`).
+The simulated benchmark below is unchanged by this rule.
+
+**Next steps**
+
+1. Ask BMA's Traffic and Transportation Department for permission or a feed for its 214
+   junction cameras, and Longdo/iTIC before polling theirs.
+2. Record by day as well as night, at more junctions, to find fixed-time lights. Mid-block
+   pedestrian crossings (187 in OSM) are the most likely fixed-time candidates.
+3. Reject vehicle lights: require the alternation to stay put and the colours to come in the
+   legal order (green → amber → red).
+4. Countdown reading only where a camera faces a signal head closely enough to resolve digits.
 
 ## Accuracy on simulated cameras
 
@@ -38,37 +100,46 @@ Readable countdowns are the big win: they make slow snapshot cameras as good as 
 
 ```bash
 pip install -r requirements.txt
-python -m pytest            # 16 tests
+python -m pytest            # 23 tests, all offline
 python -m tests.benchmark   # accuracy on simulated cameras
 
-# Phase 1, on a machine that can reach Overpass and the camera sites:
-python -m ingest.osm_sync --out data/junctions.geojson
-python -m ingest.cameras --junctions data/junctions.geojson --cameras data/longdo_cameras.json
-python -m ingest.poller --cameras data/matched_cameras.geojson --sample
+# Real data (see docs/DATA_ACCESS.md):
+pip install osmium
+curl -L -o data/thailand-latest.osm.pbf https://download.geofabrik.de/asia/thailand-latest.osm.pbf
+python -m ingest.osm_sync --from-pbf data/thailand-latest.osm.pbf --out data/junctions.geojson
+curl -o data/longdo_cameras.json https://traffic.longdo.com/camera.json
+python -m ingest.cameras --junctions data/junctions.geojson --cameras data/longdo_cameras.json --radius 100
+python -m ingest.poller --cameras data/matched_cameras.geojson --sample     # needs ffmpeg
+python -m vision.discover data/clips/<camera> --start <unix time of first frame> --out data/clips/<camera>.json
+python -m timing.evaluate data/clips/<camera>.json      # held-out check: fit on 60%, predict the rest
 ```
 
 ## Layout
 
 ```
-ingest/   OSM signals, camera matching, frame poller
-vision/   colour reader (baseline); YOLO + countdown reader next
-timing/   events -> cycle plans -> predictions
-db/       Postgres / Supabase schema
-tests/    simulator, unit tests, benchmark
-docs/     data access steps, plan
+ingest/    OSM signals, camera lists (Longdo, BMA), camera matching, frame poller
+vision/    lamp discovery over time, colour reader
+timing/    events -> cycle plans -> predictions, held-out evaluation
+scripts/   figures from readings (never from frames)
+datasets/  published data: Bangkok signalised junctions (ODbL)
+db/        Postgres / Supabase schema
+tests/     simulator, unit tests, benchmark
+docs/      data access steps
 ```
 
 ## Privacy (PDPA)
 
-Only light colours, countdown values and timestamps are stored. Raw frames are kept at most
-7 days for model training and are never published. Faces and number plates must be blurred
-before any frame is shared.
+Only light colours, countdown values and timestamps are stored. Raw frames stay on the machine
+that recorded them (`data/` is git-ignored), are kept at most 7 days, and are never published.
+Faces and number plates must be blurred before any frame is shared.
 
 ## Credits
 
-The adaptive-junction method planned for Phase 4 follows the open-source
+Junction data © OpenStreetMap contributors, ODbL. Camera locations from Longdo Traffic and BMA
+Traffic (not redistributed here).
+The adaptive-junction method planned for later follows the open-source
 [PrioBike predictor](https://github.com/priobike/priobike-predictor) (MIT, TU Dresden).
-The countdown reader planned for Phase 2 follows
+The countdown reader follows
 [Zhang et al.](https://github.com/ShuyangUni/countdown-timer-traffic-light-estimation) (MIT).
 
 ## License

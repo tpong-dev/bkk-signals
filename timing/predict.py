@@ -77,9 +77,13 @@ def predict(plan: CyclePlan, events: list[PhaseEvent], now: float) -> Prediction
     expected_err = anchor_unc + plan.spread_s + drift
     if plan.sample_count >= 50 and plan.coherence >= 0.9 and age < 300 and expected_err <= 3:
         conf = "high"
-    elif plan.coherence >= 0.7 and expected_err <= 8:
+    elif plan.sample_count >= 10 and plan.coherence >= 0.7 and expected_err <= 8:
         conf = "medium"
     else:
         conf = "none"
-    reason = f"anchor {age:.0f}s old, expected error ±{expected_err:.1f}s, plan from {plan.sample_count} cycles"
+    if plan.sample_count < 10:
+        reason_prefix = f"only {plan.sample_count} cycles seen; "
+    else:
+        reason_prefix = ""
+    reason = reason_prefix + f"anchor {age:.0f}s old, expected error ±{expected_err:.1f}s, plan from {plan.sample_count} cycles"
     return Prediction(colour, round(left, 1), nxt, conf, reason)

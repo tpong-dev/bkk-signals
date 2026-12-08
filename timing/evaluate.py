@@ -26,11 +26,12 @@ from timing.predict import predict
 
 @dataclass
 class Score:
-    n: int
-    median_err_s: float
-    p90_err_s: float
-    wrong_colour: float
-    baseline_median_err_s: float
+    n: int                       # held-out frames the predictor answered
+    abstained: float             # share of held-out frames where it said "no prediction"
+    median_err_s: float | None
+    p90_err_s: float | None
+    wrong_colour: float | None
+    baseline_median_err_s: float | None
     confidence: dict
     plan: dict
 
@@ -74,11 +75,15 @@ def evaluate(sightings: list[Sighting], train: float = 0.6) -> Score:
         errs.append(abs(p.seconds_left - true_left))
         base.append(abs(typical[x.colour] / 2 - true_left))
     n = len(errs) + wrong
-    if not errs:
+    total = sum(conf.values())
+    if total == 0:
         raise ValueError("no scorable frames in the held-out part")
     errs.sort()
-    return Score(n=n, median_err_s=round(median(errs), 2), p90_err_s=round(errs[int(0.9 * (len(errs) - 1))], 2),
-                 wrong_colour=round(wrong / n, 3), baseline_median_err_s=round(median(base), 2),
+    return Score(n=n, abstained=round(conf["none"] / total, 3),
+                 median_err_s=round(median(errs), 2) if errs else None,
+                 p90_err_s=round(errs[int(0.9 * (len(errs) - 1))], 2) if errs else None,
+                 wrong_colour=round(wrong / n, 3) if n else None,
+                 baseline_median_err_s=round(median(base), 2) if base else None,
                  confidence=conf, plan={"cycle_s": plan.cycle_s, "green_s": plan.green_s,
                                         "coherence": plan.coherence, "spread_s": plan.spread_s,
                                         "green_starts": plan.sample_count})

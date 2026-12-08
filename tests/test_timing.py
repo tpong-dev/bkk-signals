@@ -81,3 +81,12 @@ def test_heldout_evaluation_beats_naive_baseline():
     assert sc.plan["cycle_s"] == pytest.approx(120, abs=0.5)
     assert sc.median_err_s < 2.0 < sc.baseline_median_err_s
     assert sc.wrong_colour < 0.05
+
+
+def test_plan_from_few_cycles_gives_no_prediction():
+    # 10 minutes of a clean light is only 5 cycles: not enough to claim the timing is fixed
+    s = camera_sightings(T0, 600, frame_every=1.0, dropout=0.0, misread=0.0, **TRUE)
+    events = to_events(s)
+    plan = build_plan(events)
+    p = predict(plan, events, T0 + 600)
+    assert plan.sample_count < 10 and p.confidence == "none" and "cycles seen" in p.reason
