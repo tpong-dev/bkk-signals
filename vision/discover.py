@@ -30,7 +30,8 @@ from dataclasses import asdict, dataclass
 import cv2
 import numpy as np
 
-from timing.events import Sighting
+from timing.events import Sighting, to_events
+from timing.plans import build_plan
 from vision.colour import BANDS
 
 
@@ -168,7 +169,15 @@ def main() -> None:
         seq = "".join({"red": "R", "green": "G", "amber": "A", "off": "."}[x.colour] for x in s)
         print(f"#{i} box=({c.x},{c.y},{c.w},{c.h}) score={c.score} red={c.red_share} green={c.green_share}")
         print("   " + seq[:200])
-        result["candidates"].append({**asdict(c), "sightings": [asdict(x) for x in s]})
+        plan = None
+        try:
+            plan = build_plan(to_events(s))
+            print(f"   plan: cycle {plan.cycle_s} s, green {plan.green_s} s, coherence {plan.coherence}, "
+                  f"spread {plan.spread_s} s, from {plan.sample_count} green starts")
+        except ValueError as e:
+            print(f"   no plan yet: {e}")
+        result["candidates"].append({**asdict(c), "plan": asdict(plan) if plan else None,
+                                     "sightings": [asdict(x) for x in s]})
     if args.out:
         args.out.write_text(json.dumps(result), encoding="utf-8")
         print(f"-> {args.out}")

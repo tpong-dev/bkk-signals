@@ -55,3 +55,22 @@ def _lamp(bgr):
                                          ((80, 255, 0), "green"), ((30, 30, 30), "off")])
 def test_colour_reader(bgr, expected):
     assert read_colour(_lamp(bgr)).colour == expected
+
+
+def test_bma_page_rows_are_parsed():
+    from ingest.bma import parse
+    page = ("var x=[['603','BR-05-01 แยกสีลม-นราธิวาส','Silom-Naradhiwas Intersection','แยกสีลม-นราธิวาส',"
+            "'From Surasak Intersection',13.7262,100.52797,'10.104.101.29','pin-right.png'],"
+            "['1283','TF1-HK-03 บริเวณหน้ากรม','-','บริเวณหน้ากรม','-',13.75523,100.57352,'10.156.101.58','pin-right.png'],"
+            "['603','dup','-','-','-',13.7,100.5,'x','y']];")
+    cams = parse(page)
+    assert [c["id"] for c in cams] == ["603", "1283"]
+    assert cams[0]["is_junction"] and not cams[1]["is_junction"]
+    assert cams[1]["name_en"] == "" and "10.104" not in json.dumps(cams)   # internal IPs are dropped
+
+
+def test_overpass_error_reply_fails_loudly():
+    from ingest.osm_sync import check_reply
+    with pytest.raises(SystemExit, match="banned"):
+        check_reply({"error": "You are permanently banned"})
+    assert check_reply({"elements": [{"type": "node"}]})

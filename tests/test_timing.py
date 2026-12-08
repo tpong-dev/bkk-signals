@@ -72,3 +72,12 @@ def test_police_control_gives_no_prediction():
 def test_period_key_bangkok_time():
     # 2026-12-08 07:30 Bangkok is a Tuesday
     assert period_key(1_796_603_400.0) == "weekday-07"
+
+
+def test_heldout_evaluation_beats_naive_baseline():
+    from timing.evaluate import evaluate
+    s = camera_sightings(T0, 3 * 3600, frame_every=1.0, **TRUE)
+    sc = evaluate(s, train=0.6)
+    assert sc.plan["cycle_s"] == pytest.approx(120, abs=0.5)
+    assert sc.median_err_s < 2.0 < sc.baseline_median_err_s
+    assert sc.wrong_colour < 0.05
