@@ -64,9 +64,9 @@ def match(junctions: dict, cameras: list[dict], radius_m: float = 50.0) -> list[
 
 
 def load_cameras(path: pathlib.Path, source: str) -> list[dict]:
-    raw = json.loads(path.read_text())
+    raw = json.loads(path.read_text(encoding="utf-8"))
     if isinstance(raw, dict):  # some APIs wrap the list
-        raw = _first(raw, "data", "cameras", "items", "result", default=[])
+        raw = _first(raw, "item", "items", "data", "cameras", "result", default=[])
     cams = [normalise_camera(c, source) for c in raw]
     return [c for c in cams if c]
 
@@ -80,14 +80,14 @@ def main() -> None:
     ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("data/matched_cameras.geojson"))
     args = ap.parse_args()
 
-    junctions = json.loads(args.junctions.read_text())
+    junctions = json.loads(args.junctions.read_text(encoding="utf-8"))
     cams = load_cameras(args.cameras, args.source)
     matched = match(junctions, cams, args.radius)
     fc = {"type": "FeatureCollection", "features": [
         {"type": "Feature", "geometry": {"type": "Point", "coordinates": [m["lon"], m["lat"]]}, "properties": m}
         for m in matched]}
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(fc, ensure_ascii=False, indent=1))
+    args.out.write_text(json.dumps(fc, ensure_ascii=False, indent=1), encoding="utf-8")
     by_type = {}
     for m in matched:
         by_type[m["stream_type"]] = by_type.get(m["stream_type"], 0) + 1

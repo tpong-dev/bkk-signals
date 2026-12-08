@@ -29,7 +29,7 @@ UA = {"User-Agent": "bkk-signals/0.1 (open-source research; contact via GitHub)"
 BKK = timezone(timedelta(hours=7))
 
 
-def grab_frame(cam: dict, dest: pathlib.Path, timeout: int = 20) -> bool:
+def grab_frame(cam: dict, dest: pathlib.Path, timeout: int = 45) -> bool:
     dest.parent.mkdir(parents=True, exist_ok=True)
     url = cam.get("stream_url") or cam.get("still_url")
     if not url:
@@ -40,8 +40,12 @@ def grab_frame(cam: dict, dest: pathlib.Path, timeout: int = 20) -> bool:
             if not url:
                 return False
         else:
-            r = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", url, "-frames:v", "1", str(dest)],
-                               timeout=timeout, capture_output=True)
+            try:
+                r = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-rw_timeout", str(timeout * 1_000_000),
+                                    "-i", url, "-frames:v", "1", str(dest)],
+                                   timeout=timeout + 5, capture_output=True)
+            except subprocess.TimeoutExpired:   # dead or stalled stream: skip it, keep the run alive
+                return False
             return r.returncode == 0 and dest.exists()
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
@@ -62,7 +66,7 @@ def contact_sheet(rows: list[tuple[dict, pathlib.Path | None]], out: pathlib.Pat
             f'<label><input type=checkbox data-k="{html.escape(cam["source_id"])}" data-f=light_visible> light</label> '
             f'<label><input type=checkbox data-k="{html.escape(cam["source_id"])}" data-f=countdown_readable> countdown</label>'
             f'</figcaption></figure>')
-    out.write_text(f"""<!doctype html><meta charset=utf-8><title>Camera review</title>
+    out.write_text(encoding="utf-8", data=f"""<!doctype html><meta charset=utf-8><title>Camera review</title>
 <style>body{{font:14px system-ui;margin:16px}}main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}}
 figure{{margin:0;border:1px solid #ccc;border-radius:8px;padding:6px}}img{{width:100%}}.miss{{height:160px;background:#eee}}</style>
 <h1>Camera review — tick what you can see, then press Export</h1>
@@ -130,7 +134,7 @@ def main() -> None:
     ap.add_argument("--keep-days", type=float, default=7.0)
     args = ap.parse_args()
 
-    cams = [f["properties"] for f in json.loads(args.cameras.read_text())["features"]]
+    cams = [f["properties"] for f in json.loads(args.cameras.read_text(encoding="utf-8"))["features"]]
     if args.only:
         want = set(args.only.split(","))
         cams = [c for c in cams if c["source_id"] in want]
