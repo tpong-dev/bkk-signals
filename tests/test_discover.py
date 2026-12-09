@@ -57,3 +57,17 @@ def test_no_candidates_without_a_signal():
     rng = np.random.default_rng(1)
     still = [rng.integers(10, 40, (H, W, 3), dtype=np.uint8) for _ in range(60)]
     assert find_candidates(still) == []
+
+
+def test_passing_train_is_not_a_lamp():
+    # a green carriage with red tail lights crosses the view every 60 s: it alternates
+    # colours at each pixel, but each pixel is lit only briefly
+    rng = np.random.default_rng(2)
+    frames = []
+    for t in range(600):
+        f = rng.integers(10, 40, (H, W, 3), dtype=np.uint8)
+        x = (t % 60) * 8 - 60
+        cv2.rectangle(f, (x, 100), (x + 50, 110), BGR["green"], -1)
+        cv2.rectangle(f, (x + 50, 100), (x + 56, 110), BGR["red"], -1)
+        frames.append(f)
+    assert find_candidates(frames) == []

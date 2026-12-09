@@ -82,7 +82,7 @@ def score_map(frames: list[np.ndarray], kernel: int | None = None, **mask_kw) ->
 
 
 def find_candidates(frames: list[np.ndarray], top: int = 5, min_score: float = 2e-5, rel: float = 0.25,
-                    min_share: float = 0.05,
+                    min_share: float = 0.15, min_lit: float = 0.5,
                     kernel: int | None = None, **mask_kw) -> list[Candidate]:
     score, st = score_map(frames, kernel, **mask_kw)
     k = st["kernel"]
@@ -98,7 +98,9 @@ def find_candidates(frames: list[np.ndarray], top: int = 5, min_score: float = 2
         g = st["G"][:, y, x]
         s[max(0, y - 3 * k):y + 3 * k + 1, max(0, x - 3 * k):x + 3 * k + 1] = 0  # suppress neighbours
         red_share, green_share = float((r > g).mean()), float((g > r).mean())
-        if min(red_share, green_share) < min_share:   # must really show both colours
+        # a lamp shows both colours for a fair share of the time (sunlit trees: ~93% green),
+        # and something is lit most of the time (a passing train or car is lit only briefly)
+        if min(red_share, green_share) < min_share or red_share + green_share < min_lit:
             continue
         out.append(Candidate(x=max(0, int(x) - k), y=max(0, int(y) - k), w=2 * k + 1, h=2 * k + 1, score=round(v, 6),
                              red_share=round(red_share, 3), green_share=round(green_share, 3)))
