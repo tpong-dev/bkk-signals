@@ -5,8 +5,9 @@ left), built from public camera streams and, later, crowdsourced GPS. No officia
 no paid services.
 
 > Status: **Phase 1 done on real data (2026-12-09).** The timing engine works on simulated
-> cameras, Bangkok's signals and public cameras are mapped, and a first live camera has been
-> tested. See [Real data](#real-data-phase-1-results) for what worked and what did not.
+> cameras, Bangkok's signals and public cameras are mapped, and night screening of 38 public
+> cameras found one fixed-time signal (Prachaniwet junction: 68 s green, 3 s amber, 32 s red,
+> every 103 s). See [Real data](#real-data-phase-1-results) for what worked and what did not.
 
 ## How it works
 
@@ -26,7 +27,7 @@ no paid services.
 ## Real data: Phase 1 results
 
 Night run on 2026-12-09 (01:40–02:35 Bangkok time) from a home connection; daytime screening
-the same day, 13:15–14:00. Commands are in
+the same day, 13:15–14:00; night screening 20:00–21:25. Commands are in
 `docs/DATA_ACCESS.md`; raw frames stay local.
 
 **Signals and cameras**
@@ -94,11 +95,57 @@ a working public camera, too far to resolve at this resolution. Finding fixed-ti
 needs either BMA's junction cameras or night-time screening that turns up crossings OSM does not
 list.
 
+**Night screening (2026-12-09, 20:00–21:25).** The same 38 cameras, 5 minutes each, then the
+top 4 recorded for up to 45 minutes. Command:
+`python scripts/screen.py --cameras data/longdo_cameras.json --at 20:00 --long-top 4 --long-minutes 45`.
+
+| Result | Cameras |
+| --- | --- |
+| Dead or stalled stream | 22 |
+| Live, no red/green alternation | 6 |
+| Live, some red/green alternation | 10 |
+| Alternation that fits a cycle | 0 in 5 minutes; **1** (ITICM_BMAMI0188) in the long recordings |
+
+Checking the boxes by eye: three of the four long recordings had locked onto vehicle tail and
+head lights on expressways, not signals. The fourth, ITICM_BMAMI0188 at Prachaniwet junction,
+is a real signal head above a zebra crossing.
+
+**A fixed-time signal.** The stream ran for 22.5 minutes (it then stalled) and gave 13 green
+starts. Every gap between them was 103 or 104 s, and every phase had the same length:
+
+| Phase | Length (s, 1 frame/s) | Phases seen |
+| --- | --- | --- |
+| Green | 68 (once 69) | 12 |
+| Amber | 3 | 13 |
+| Red | 32 (once 33) | 13 |
+| Cycle | 103.1 | coherence 1.00, spread 0.4 s |
+
+The night-time 0072 junction above had coherence 0.23–0.37; this one scores 1.00, the same as
+the simulated fixed-time light.
+
+**Held-out test, as planned (fit on the first 60%):** the first 60% holds 8 green starts, below
+the 10-cycle minimum, so `predict()` declined every held-out frame. The rule did what it is for.
+The plan fitted on those 8 cycles still predicted the 5 later green starts, up to 8 minutes
+ahead, within 0.3–0.6 s.
+
+**Same test after the fact, fit on the first 75% (10 cycles):** 270 held-out frames, all at
+"medium" confidence, colour right on every one. Seconds-left error was 0.0 s median and
+0.1 s at the 90th percentile, against 11.5 s for the naive baseline. The 75% split was chosen
+after seeing the data, so treat this as an illustration, not a benchmark. Phase lengths here
+never vary, so once the light has changed the time left is fully determined.
+
+![Prachaniwet junction: observed colour each second (top band) and, after 75% of the recording, the plan's prediction (bottom band).](docs/img/0188_timeline.png)
+
+*Rows are 10 minutes. Top band of each row: colour read from the camera each second. Bottom
+band (last 25% only): what the plan fitted on the first 75% predicted.*
+
 **Next steps**
 
-1. Screen at night, when lamps stand out: `python scripts/screen.py --cameras data/longdo_cameras.json --at 20:00`.
+1. Record ITICM_BMAMI0188 at other times of day: fixed-time controllers often switch plans by
+   time of day, and one 22-minute window cannot show that.
 2. Reject moving objects (trains, vehicles): a lamp's box must stay put, and its colours must come
-   in the legal order (green → amber → red).
+   in the legal order (green → amber → red). Tail lights on expressways took 3 of the 4 long
+   recording slots at night.
 3. BMA's 214 junction cameras remain the largest untapped source (frames need the operator's
    permission).
 4. Countdown reading only where a camera faces a signal head closely enough to resolve digits.
