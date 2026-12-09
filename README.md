@@ -25,7 +25,8 @@ no paid services.
 
 ## Real data: Phase 1 results
 
-Run on 2026-12-09 (01:40–02:35 Bangkok time) from a home connection. Commands are in
+Night run on 2026-12-09 (01:40–02:35 Bangkok time) from a home connection; daytime screening
+the same day, 13:15–14:00. Commands are in
 `docs/DATA_ACCESS.md`; raw frames stay local.
 
 **Signals and cameras**
@@ -72,14 +73,34 @@ confidence and got the colour wrong 28% of the time, no better than a naive gues
 now need at least 10 observed cycles before claiming any confidence (`tests/test_timing.py`).
 The simulated benchmark below is unchanged by this rule.
 
+**Daytime screening (2026-12-09, 13:15–14:00).** `scripts/screen.py` recorded 5 minutes from
+each of the 38 Longdo cameras inside Bangkok and ranked them by how cycle-like their lights were.
+
+| Result | Cameras |
+| --- | --- |
+| Dead or stalled stream (incl. 6 MBK-area cameras whose URLs are masked in Longdo's list) | 23 |
+| Live, no red/green alternation | 9 |
+| Live, some red/green alternation | 6 |
+| Alternation that fits a cycle | **0** |
+
+Looking at the boxes behind the "alternation" cameras: they sat on elevated-rail trains passing
+through the view, and on green areas crossed by red cars. No signal head was found in daylight.
+At 352x288 a lit lamp does not stand out from a sunlit scene; at night it is the brightest thing
+in its patch, which is why the night run found one. Camera ITICM_BMAMI0072, the night success,
+had stopped publishing by midday (its playlist was frozen).
+
+**Fixed-time crossings.** None of the 187 pedestrian-only signals in OSM lies within 190 m of
+a working public camera, too far to resolve at this resolution. Finding fixed-time crossings
+needs either BMA's junction cameras or night-time screening that turns up crossings OSM does not
+list.
+
 **Next steps**
 
-1. Ask BMA's Traffic and Transportation Department for permission or a feed for its 214
-   junction cameras, and Longdo/iTIC before polling theirs.
-2. Record by day as well as night, at more junctions, to find fixed-time lights. Mid-block
-   pedestrian crossings (187 in OSM) are the most likely fixed-time candidates.
-3. Reject vehicle lights: require the alternation to stay put and the colours to come in the
-   legal order (green → amber → red).
+1. Screen at night, when lamps stand out: `python scripts/screen.py --cameras data/longdo_cameras.json --at 20:00`.
+2. Reject moving objects (trains, vehicles): a lamp's box must stay put, and its colours must come
+   in the legal order (green → amber → red).
+3. BMA's 214 junction cameras remain the largest untapped source (frames need the operator's
+   permission).
 4. Countdown reading only where a camera faces a signal head closely enough to resolve digits.
 
 ## Accuracy on simulated cameras
@@ -100,7 +121,7 @@ Readable countdowns are the big win: they make slow snapshot cameras as good as 
 
 ```bash
 pip install -r requirements.txt
-python -m pytest            # 23 tests, all offline
+python -m pytest            # 25 tests, all offline
 python -m tests.benchmark   # accuracy on simulated cameras
 
 # Real data (see docs/DATA_ACCESS.md):
